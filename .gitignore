@@ -1,0 +1,60 @@
+# ---------------------------------------------------------------- Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# ---------------------------------------------------------------- Node / Next.js
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# ---------------------------------------------------------------- Datos locales del proyecto
+# SQLite de la ejecución local
+backend/data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite3
+# Capturas de --once
+scraper/capturas/
+capturas/
+# Artefactos de Playwright
+test-results/
+playwright-report/
+
+# ---------------------------------------------------------------- Secretos y certificados
+.env
+.env.*
+!.env.example
+caddy-root.crt
+*.pem
+*.key
+*.crt
+
+# ---------------------------------------------------------------- Docker
+docker-compose.override.yml
+
+# ---------------------------------------------------------------- Logs
+*.log
+logs/
+
+# ---------------------------------------------------------------- Sistema operativo y editores
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo

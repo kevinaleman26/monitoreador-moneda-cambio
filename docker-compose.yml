@@ -1,0 +1,118 @@
+name: monitoreador-moneda
+
+x-app-env: &app-env
+  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-monitor}:${POSTGRES_PASSWORD:-monitor}@postgres:5432/${POSTGRES_DB:-monitor}
+  RABBITMQ_URL: amqp://${RABBITMQ_USER:-monitor}:${RABBITMQ_PASS:-monitor}@rabbitmq:5672/
+  DEFAULT_PAIRS: ${DEFAULT_PAIRS:-USD:COP}
+  MIN_INTERVAL_SECONDS: ${MIN_INTERVAL_SECONDS:-30}
+  DEFAULT_INTERVAL_SECONDS: ${DEFAULT_INTERVAL_SECONDS:-30}
+  RETENTION_DAYS: ${RETENTION_DAYS:-7}
+  VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@monitoreador.local}
+  VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+  VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+
+services:
+  # ------------------------------------------------------------- datos
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-monitor}
+      POSTGRES_USER: ${POSTGRES_USER:-monitor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-monitor}
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-monitor} -d ${POSTGRES_DB:-monitor}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # ------------------------------------------------------------- cola
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-monitor}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASS:-monitor}
+    ports:
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"   # panel: http://localhost:15672
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 10s
+      retries: 20
+
+  # ------------------------------------------------------------- backend
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      <<: *app-env
+      CORS_ORIGINS: http://localhost:${FRONTEND_PORT:-3000}
+    ports:
+      - "${BACKEND_PORT:-8000}:8000"
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  worker:
+    build: ./backend
+    command: ["python", "-m", "app.worker"]
+    restart: unless-stopped
+    environment: *app-env
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+
+  # ------------------------------------------------------------- scraper (headless)
+  scraper:
+    build: ./scraper
+    restart: unless-stopped
+    shm_size: 1gb            # Chromium necesita memoria compartida
+    environment:
+      HEADLESS: "true"
+      BACKEND_URL: http://backend:8000
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-monitor}:${RABBITMQ_PASS:-monitor}@rabbitmq:5672/
+      MIN_GAP_SECONDS: ${MIN_GAP_SECONDS:-8}
+      MIN_INTERVAL_SECONDS: ${MIN_INTERVAL_SECONDS:-30}
+      PAIRS: ${DEFAULT_PAIRS:-USD:COP}
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      backend: { condition: service_started }
+
+  # ------------------------------------------------------------- frontend (PWA)
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_URL: http://backend:8000
+    restart: unless-stopped
+    ports:
+      - "${FRONTEND_PORT:-3000}:3000"
+    depends_on:
+      - backend
+
+  # ------------------------------------------------------------- HTTPS local (opcional para localhost, necesario en el celular)
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      LAN_IP: ${LAN_IP:-127.0.0.1}
+    ports:
+      - "${HTTPS_PORT:-443}:443"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on:
+      - frontend
+
+volumes:
+  pg_data:
+  rabbitmq_data:
+  caddy_data:

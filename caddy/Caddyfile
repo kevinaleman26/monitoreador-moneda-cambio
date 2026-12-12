@@ -1,0 +1,16 @@
+# HTTPS local con la autoridad certificadora interna de Caddy.
+# Direcciones: localhost y la IP del Mac en la red (variable LAN_IP en .env, para entrar desde el celular).
+# El certificado raíz queda en el volumen caddy_data:
+#   docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt ./caddy-root.crt
+{
+	# No intenta instalar la CA en el sistema (corre dentro de Docker; se confía a mano en cada dispositivo).
+	skip_install_trust
+}
+
+localhost {$LAN_IP:127.0.0.1} {
+	tls internal
+	reverse_proxy frontend:3000 {
+		# Sin búfer: necesario para los eventos en tiempo real (SSE de /api/stream).
+		flush_interval -1
+	}
+}
